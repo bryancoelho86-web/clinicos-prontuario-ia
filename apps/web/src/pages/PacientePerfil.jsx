@@ -1382,6 +1382,32 @@ function TimelineTab({ pacienteId, planos }) {
                             ))}
                           </div>
                         )}
+                        {(() => {
+                          // Soma a mesma matéria-prima usada em mais de um procedimento da sessão.
+                          const porMaterial = new Map();
+                          (item.sessoes?.procedimentos_realizados || []).forEach((pr) => {
+                            (pr.procedimento_realizado_materiais || []).forEach((m) => {
+                              const nome = m.materiais?.nome;
+                              if (!nome) return;
+                              const atual = porMaterial.get(nome) || { qtd: 0, un: m.materiais?.unidade_medida };
+                              atual.qtd += Number(m.quantidade) || 0;
+                              porMaterial.set(nome, atual);
+                            });
+                          });
+                          if (porMaterial.size === 0) return null;
+                          return (
+                            <div className="mt-3">
+                              <span className="text-xs font-semibold tracking-wide block mb-1.5" style={{ color: 'var(--text-secondary)' }}>MATERIAIS UTILIZADOS</span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {[...porMaterial.entries()].map(([nome, { qtd, un }]) => (
+                                  <span key={nome} className="px-2.5 py-1 rounded-full text-xs font-medium border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}>
+                                    {nome} · {Number(qtd.toFixed(2))}{un ? ` ${un}` : ''}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
                         {item.editavel && (
                           <button onClick={(e) => { e.stopPropagation(); startEdit(item); }} className="flex items-center gap-1.5 mt-3 text-xs font-medium" style={{ color: 'var(--heading-accent)' }}><Pencil size={11} /> Editar descrição</button>
                         )}

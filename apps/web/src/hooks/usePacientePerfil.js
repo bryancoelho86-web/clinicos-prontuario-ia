@@ -99,7 +99,7 @@ export function useTimelineEventos(pacienteId) {
       // atendimento) — o join busca as duas pra exibir ambas no detalhe.
       const { data, error } = await supabase
         .from('timeline_eventos')
-        .select('*, sessoes(observacoes, ativos_utilizados)')
+        .select('*, sessoes(observacoes, ativos_utilizados, procedimentos_realizados(procedimento_realizado_materiais(quantidade, materiais(nome, unidade_medida))))')
         .eq('paciente_id', pacienteId)
         .order('data', { ascending: false });
       if (error) throw error;
