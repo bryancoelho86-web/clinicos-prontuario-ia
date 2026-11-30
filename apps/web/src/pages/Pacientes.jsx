@@ -87,13 +87,16 @@ export default function Pacientes() {
     };
   }, [searchAberta, search]);
 
-  const cpfValido = validarCPF(form.cpf);
+  // CPF é opcional (o identificador do paciente é o nome completo) — só valida se preenchido.
+  const cpfPreenchido = form.cpf.trim() !== '';
+  const cpfValido = !cpfPreenchido || validarCPF(form.cpf);
 
   const handleSave = () => {
     if (!form.nome.trim() || !cpfValido) return;
     createPaciente.mutate({
       ...form,
-      cpf: somenteDigitos(form.cpf),
+      nome: form.nome.trim().replace(/\s+/g, ' '),
+      cpf: cpfPreenchido ? somenteDigitos(form.cpf) : null,
       data_nascimento: form.data_nascimento || null,
       resumo_clinico: form.resumo_clinico || null,
     }, {
@@ -103,7 +106,9 @@ export default function Pacientes() {
         setPacienteRecemCriado(pacienteCriado);
       },
       onError: (error) => {
-        if (error?.code === '23505') {
+        if (error?.code === '23505' && error?.message?.includes('uq_pacientes_nome_ativo')) {
+          toast({ title: 'Já existe um paciente com esse nome completo.', description: 'Se for outra pessoa, diferencie o nome (ex: acrescente um sobrenome ou complemento).', variant: 'destructive' });
+        } else if (error?.code === '23505') {
           toast({ title: 'Já existe um paciente cadastrado com esse CPF.', variant: 'destructive' });
         } else {
           toast({ title: 'Erro ao cadastrar paciente', description: error?.message, variant: 'destructive' });
@@ -248,17 +253,17 @@ export default function Pacientes() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-medium block mb-1.5" style={{ color: 'var(--text-secondary)' }}>CPF</label>
+                  <label className="text-xs font-medium block mb-1.5" style={{ color: 'var(--text-secondary)' }}>CPF <span className="font-normal">(opcional)</span></label>
                   <input
                     value={form.cpf}
                     onChange={e => setForm(f => ({ ...f, cpf: formatarCPF(e.target.value) }))}
                     inputMode="numeric"
                     maxLength={14}
                     className="w-full px-4 py-3 rounded-xl border text-sm outline-none"
-                    style={{ borderColor: form.cpf.trim() && !cpfValido ? '#DC2626' : 'var(--border-color)', backgroundColor: 'rgb(var(--card))', color: 'var(--text-primary)' }}
+                    style={{ borderColor: !cpfValido ? '#DC2626' : 'var(--border-color)', backgroundColor: 'rgb(var(--card))', color: 'var(--text-primary)' }}
                     placeholder="000.000.000-00"
                   />
-                  {form.cpf.trim() && !cpfValido && (
+                  {!cpfValido && (
                     <p className="text-xs mt-1" style={{ color: '#DC2626' }}>CPF inválido.</p>
                   )}
                 </div>

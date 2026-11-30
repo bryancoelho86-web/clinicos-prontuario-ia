@@ -741,10 +741,10 @@ const GRAVACOES_BUCKET = 'gravacoes-ia';
 export function useExcluirPacienteDefinitivamente() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ pacienteId, cpfConfirmacao }) => {
+    mutationFn: async ({ pacienteId, nomeConfirmacao }) => {
       const { data, error } = await supabase.rpc('excluir_paciente_definitivamente', {
         p_paciente_id: pacienteId,
-        p_cpf_confirmacao: cpfConfirmacao,
+        p_nome_confirmacao: nomeConfirmacao,
       });
       if (error) throw error;
 

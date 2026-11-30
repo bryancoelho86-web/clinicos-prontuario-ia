@@ -182,14 +182,11 @@ export default function PacientePerfil() {
   );
 }
 
-// Requisito da clínica: alguns pacientes não querem passar o
-// CPF pelo WhatsApp por segurança — ele cadastra provisoriamente com o
-// próprio CPF e corrige aqui quando o paciente comparece à clínica. Fica
-// atrás de confirmação (não é edição direta como o resumo clínico) porque
-// o CPF é o identificador do paciente no sistema, inclusive é o número
-// pedido pra confirmar a exclusão de cadastro (ExcluirPacienteModal, logo
-// abaixo) — nenhuma migration nova precisou existir pra isso, `cpf` já
-// tinha grant de UPDATE desde a 0002.
+// CPF é opcional e não é mais o identificador do paciente (o identificador é
+// o nome completo) — aqui o Dr. informa, corrige ou remove o CPF depois que o
+// paciente comparece à clínica.
+const normalizarNome = (s) => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
 function EditarCpfModal({ paciente, onClose }) {
   const updateCpf = useUpdatePacienteCpf();
   const [cpf, setCpf] = useState(formatarCPF(paciente.cpf));
@@ -215,9 +212,9 @@ function EditarCpfModal({ paciente, onClose }) {
       <div className="bg-card rounded-3xl p-8 w-[420px] shadow-2xl" onClick={(e) => e.stopPropagation()} style={{ borderTop: '3px solid var(--gold)' }}>
         <h3 className="text-lg font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>Editar CPF de {paciente.nome}</h3>
         <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
-          O CPF é o identificador do paciente no sistema — é o número pedido pra confirmar a exclusão do cadastro, por exemplo. Confira com atenção antes de salvar.
+          O CPF é opcional. Confira com atenção antes de salvar — deixe em branco para remover o CPF do cadastro.
         </p>
-        <label className="text-xs font-medium block mb-1.5" style={{ color: 'var(--text-secondary)' }}>Novo CPF</label>
+        <label className="text-xs font-medium block mb-1.5" style={{ color: 'var(--text-secondary)' }}>CPF</label>
         <input
           value={cpf}
           onChange={(e) => setCpf(formatarCPF(e.target.value))}
@@ -240,7 +237,7 @@ function EditarCpfModal({ paciente, onClose }) {
             className="flex-1 py-3 rounded-2xl text-sm font-semibold text-white disabled:opacity-50"
             style={{ backgroundColor: 'var(--green-primary)' }}
           >
-            {updateCpf.isPending ? 'Salvando...' : 'Confirmar novo CPF'}
+            {updateCpf.isPending ? 'Salvando...' : 'Confirmar'}
           </button>
         </div>
       </div>
@@ -251,13 +248,13 @@ function EditarCpfModal({ paciente, onClose }) {
 function ExcluirPacienteModal({ paciente, onClose }) {
   const navigate = useNavigate();
   const excluir = useExcluirPacienteDefinitivamente();
-  const [cpfDigitado, setCpfDigitado] = useState('');
+  const [nomeDigitado, setNomeDigitado] = useState('');
 
-  const cpfConfere = cpfDigitado.trim() !== '' && somenteDigitos(cpfDigitado) === somenteDigitos(paciente.cpf);
+  const nomeConfere = nomeDigitado.trim() !== '' && normalizarNome(nomeDigitado) === normalizarNome(paciente.nome);
   const sessoesTotais = (paciente.planos_tratamento || []).reduce((acc, p) => acc + (p.sessoes_realizadas || 0), 0);
 
   const handleConfirmar = () => {
-    excluir.mutate({ pacienteId: paciente.id, cpfConfirmacao: cpfDigitado }, {
+    excluir.mutate({ pacienteId: paciente.id, nomeConfirmacao: nomeDigitado }, {
       onSuccess: (data) => {
         toast({ title: 'Paciente excluído permanentemente.' });
         if (data?.storageWarning) {
@@ -281,14 +278,14 @@ function ExcluirPacienteModal({ paciente, onClose }) {
           todas as fotos, exames, timeline e gravações de IA deste paciente. <strong style={{ color: 'var(--text-primary)' }}>Essa ação não pode ser desfeita.</strong>
         </p>
         <label className="text-xs font-medium block mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-          Digite o CPF do paciente ({paciente.cpf}) para confirmar
+          Digite o nome completo do paciente ({paciente.nome}) para confirmar
         </label>
         <input
-          value={cpfDigitado}
-          onChange={(e) => setCpfDigitado(e.target.value)}
+          value={nomeDigitado}
+          onChange={(e) => setNomeDigitado(e.target.value)}
           className="w-full px-4 py-3 rounded-xl border text-sm outline-none mb-4"
           style={{ borderColor: 'var(--border-color)', backgroundColor: 'rgb(var(--card))', color: 'var(--text-primary)' }}
-          placeholder="000.000.000-00"
+          placeholder="Nome completo"
         />
         <div className="flex gap-3">
           <button onClick={onClose} className="flex-1 py-3 rounded-2xl text-sm font-medium border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>
@@ -296,7 +293,7 @@ function ExcluirPacienteModal({ paciente, onClose }) {
           </button>
           <button
             onClick={handleConfirmar}
-            disabled={!cpfConfere || excluir.isPending}
+            disabled={!nomeConfere || excluir.isPending}
             className="flex-1 py-3 rounded-2xl text-sm font-semibold text-white disabled:opacity-50"
             style={{ backgroundColor: '#DC2626' }}
           >
@@ -398,7 +395,7 @@ function ResumoCard({ paciente, age, birthday, onSave, saving }) {
         <div>
           <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>{paciente.nome}</h2>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {age != null && `${age} anos · `}{birthday ? birthday.toLocaleDateString('pt-BR') : 'data de nascimento não informada'} · {paciente.cpf}
+            {age != null && `${age} anos · `}{birthday ? birthday.toLocaleDateString('pt-BR') : 'data de nascimento não informada'} · {paciente.cpf || 'CPF não informado'}
             <button onClick={() => setEditandoCpf(true)} aria-label="Editar CPF" className="inline-flex align-middle ml-1">
               <Pencil size={10} style={{ color: 'var(--text-secondary)' }} />
             </button>

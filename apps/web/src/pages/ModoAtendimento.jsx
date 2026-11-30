@@ -167,7 +167,7 @@ export default function ModoAtendimento() {
               <div className="flex items-center gap-2 flex-wrap mt-1.5">
                 {tags.map((t) => <TagBadge key={t.id} tag={t} />)}
               </div>
-              <p className="text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>{paciente.telefone} · CPF {paciente.cpf}</p>
+              <p className="text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>{paciente.telefone}{paciente.cpf ? ` · CPF ${paciente.cpf}` : ''}</p>
             </div>
             <div className="text-right">
               <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Consulta Inicial</p>
@@ -361,7 +361,7 @@ export default function ModoAtendimento() {
             <div className="flex items-center gap-2 flex-wrap mt-1.5">
               {tags.map((t) => <TagBadge key={t.id} tag={t} />)}
             </div>
-            <p className="text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>{paciente.telefone} · CPF {paciente.cpf}</p>
+            <p className="text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>{paciente.telefone}{paciente.cpf ? ` · CPF ${paciente.cpf}` : ''}</p>
           </div>
           <div className="text-right">
             <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{agendamento.procedimentos?.nome}</p>
