@@ -46,6 +46,7 @@ export default function Dashboard() {
   const [aniversariantesOpen, setAniversariantesOpen] = useState(false);
   const aniversariantesRef = useRef(null);
   const [apptParaConfirmar, setApptParaConfirmar] = useState(null);
+  const [retornosAberto, setRetornosAberto] = useState(false);
 
   useEffect(() => {
     if (!aniversariantesOpen) return;
@@ -314,8 +315,20 @@ export default function Dashboard() {
 
           {/* Returns */}
           <div className="rounded-2xl bg-card p-5" style={{ borderTop: '3px solid var(--gold)', boxShadow: '0 10px 24px rgba(20,30,20,.06)' }}>
-            <p className="text-[11px] font-semibold uppercase mb-4" style={{ fontFamily: "'IBM Plex Mono', monospace", letterSpacing: '.12em', color: 'var(--text-secondary)' }}>Retornos em atraso</p>
-            <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setRetornosAberto(v => !v)}
+              aria-expanded={retornosAberto}
+              className="w-full flex items-center justify-between gap-2"
+            >
+              <span className="text-[11px] font-semibold uppercase" style={{ fontFamily: "'IBM Plex Mono', monospace", letterSpacing: '.12em', color: 'var(--text-secondary)' }}>Retornos em atraso</span>
+              <span className="flex items-center gap-2">
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ fontFamily: "'IBM Plex Mono', monospace", backgroundColor: 'var(--bg-tag)', color: retornosAtrasados.length ? 'var(--heading-accent)' : 'var(--text-secondary)' }}>{retornosAtrasados.length}</span>
+                <ChevronRight size={14} className="transition-transform duration-200" style={{ color: 'var(--text-secondary)', transform: retornosAberto ? 'rotate(90deg)' : 'none' }} />
+              </span>
+            </button>
+            {retornosAberto && (
+            <div className="space-y-3 mt-4 max-h-80 overflow-y-auto">
               {retornosAtrasados.map(r => (
                 <div key={r.paciente_id} className="flex items-center justify-between cursor-pointer transition-[transform,box-shadow] duration-200 hover:translate-x-0.5" onClick={() => navigate(`/pacientes/${r.paciente_id}`)}>
                   <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{r.nome}</span>
@@ -329,6 +342,7 @@ export default function Dashboard() {
                 <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Nenhum retorno em atraso.</p>
               )}
             </div>
+            )}
           </div>
 
           <ChecklistCard />
