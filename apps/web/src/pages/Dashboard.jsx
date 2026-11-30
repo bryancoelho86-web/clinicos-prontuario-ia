@@ -328,11 +328,11 @@ export default function Dashboard() {
               </span>
             </button>
             {retornosAberto && (
-            <div className="space-y-3 mt-4 max-h-80 overflow-y-auto">
+            <div className="space-y-3 mt-4 max-h-80 overflow-y-auto overflow-x-hidden">
               {retornosAtrasados.map(r => (
-                <div key={r.paciente_id} className="flex items-center justify-between cursor-pointer transition-[transform,box-shadow] duration-200 hover:translate-x-0.5" onClick={() => navigate(`/pacientes/${r.paciente_id}`)}>
-                  <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{r.nome}</span>
-                  <div className="flex items-center gap-1">
+                <div key={r.paciente_id} className="flex items-center justify-between gap-3 cursor-pointer rounded-lg transition-[background-color] duration-200 hover:bg-black/5" onClick={() => navigate(`/pacientes/${r.paciente_id}`)}>
+                  <span className="text-sm font-medium min-w-0 break-words" style={{ color: 'var(--text-primary)' }}>{r.nome}</span>
+                  <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
                     <span className={`text-xs font-medium ${r.dias_sem_retorno >= 30 ? 'text-red-500' : 'text-amber-500'}`} style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{r.dias_sem_retorno} dias</span>
                     <ChevronRight size={12} style={{ color: 'var(--text-secondary)' }} />
                   </div>
