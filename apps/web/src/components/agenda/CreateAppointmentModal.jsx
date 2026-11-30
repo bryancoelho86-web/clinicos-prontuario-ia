@@ -95,8 +95,8 @@ export default function CreateAppointmentModal({ open, initial, mode, onClose, o
     setForm(f => ({ ...f, treatmentId: t.id, end: addMinutes(f.start, t.duration) }));
   };
 
-  // Agenda única (mono-médico) — qualquer sobreposição de horário conflita,
-  // não só a do mesmo profissional (não existe mais esse conceito).
+  // Duas salas: sobreposição de horário é permitida (não bloqueia o salvar),
+  // só avisamos que já existe outro atendimento no mesmo horário.
   const conflict = form.date && events
     .filter(e => e.date === form.date && e.status !== 'cancelled' && (mode !== 'edit' || e.id !== initial?.id))
     .find(e => overlaps(form.start, form.end, e.start, e.end));
@@ -189,9 +189,9 @@ export default function CreateAppointmentModal({ open, initial, mode, onClose, o
 
           {/* Conflict */}
           {conflict && (
-            <div className="flex items-start gap-2.5 p-3 rounded-xl" style={{ backgroundColor: 'rgba(220, 38, 38, 0.10)', border: '1px solid rgba(220, 38, 38, 0.35)' }}>
-              <AlertTriangle size={16} className="text-red-500 shrink-0 mt-0.5" />
-              <p className="text-xs text-red-500">Já existe um atendimento nesse horário. Escolha outro horário.</p>
+            <div className="flex items-start gap-2.5 p-3 rounded-xl" style={{ backgroundColor: 'rgba(201, 162, 77, 0.12)', border: '1px solid rgba(201, 162, 77, 0.45)' }}>
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--gold)' }} />
+              <p className="text-xs" style={{ color: 'var(--text-primary)' }}>Já existe outro atendimento nesse horário. Pode salvar normalmente se for em outra sala.</p>
             </div>
           )}
 

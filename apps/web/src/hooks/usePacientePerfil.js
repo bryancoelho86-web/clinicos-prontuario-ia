@@ -614,7 +614,21 @@ export function useConcluirConsultaInicial() {
         p_preco_contratado: null,
         p_agendamento_id: agendamentoId || null,
       });
-      if (error) throw error;
+      let jaConcluida = false;
+      if (error) {
+        // Resposta perdida/clique repetido: se a consulta já foi concluída no
+        // banco, a segunda chamada falha com "não está em andamento" — isso
+        // não é erro pro Dr., o trabalho já está feito.
+        const { data: atual } = await supabase.from('consultas_iniciais').select('status').eq('id', consultaId).maybeSingle();
+        if (atual?.status !== 'concluida') throw error;
+        jaConcluida = true;
+      }
+
+      if (jaConcluida) {
+        // Só garante o rastro na timeline se a primeira tentativa não chegou a criar.
+        const { data: existente } = await supabase.from('timeline_eventos').select('id').eq('paciente_id', pacienteId).eq('titulo', 'Consulta Inicial concluída').limit(1);
+        if (existente?.length) return;
+      }
 
       // concluir_consulta_inicial() só cria evento de timeline quando gera
       // plano de tratamento junto — como aqui não gera, registra a conclusão
