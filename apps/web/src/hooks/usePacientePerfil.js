@@ -837,3 +837,72 @@ export function useRemoverFotoPerfil() {
     },
   });
 }
+
+// --- Leitura de exames (PDF/imagem) por IA → pontos nos gráficos ---
+
+const normalizarTexto = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+export function useExtrairResultadosExame() {
+  return useMutation({
+    mutationFn: async ({ exameId }) => {
+      const { data, error } = await supabase.functions.invoke('extrair_resultados_exame', { body: { exame_id: exameId } });
+      if (error) {
+        let mensagem = error.message;
+        try {
+          const corpo = await error.context?.json?.();
+          if (corpo?.error) mensagem = corpo.error;
+        } catch { /* mantém a mensagem genérica */ }
+        throw new Error(mensagem);
+      }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
+  });
+}
+
+// linhas: [{ nome, unidade, valor, data (AAAA-MM-DD), observacao }]
+// Casa com gráfico existente pelo nome normalizado (com ou sem a unidade),
+// cria o gráfico se não existir e nunca duplica um ponto (mesma data + valor).
+export function useSalvarResultadosNosGraficos() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ pacienteId, linhas }) => {
+      const { data: graficos, error } = await supabase
+        .from('graficos_exame')
+        .select('id, nome, graficos_exame_pontos(data, valor)')
+        .eq('paciente_id', pacienteId);
+      if (error) throw error;
+
+      const porNome = new Map();
+      for (const g of graficos) {
+        porNome.set(normalizarTexto(g.nome), { id: g.id, pontos: new Set(g.graficos_exame_pontos.map(p => `${p.data}|${Number(p.valor)}`)) });
+      }
+
+      let adicionados = 0, duplicados = 0, graficosCriados = 0;
+      for (const l of linhas) {
+        const base = normalizarTexto(l.nome);
+        const comUnidade = l.unidade ? normalizarTexto(`${l.nome} (${l.unidade})`) : null;
+        let alvo = porNome.get(base) || (comUnidade && porNome.get(comUnidade));
+        if (!alvo) {
+          const nomeNovo = l.unidade ? `${l.nome} (${l.unidade})` : l.nome;
+          const { data: criado, error: errCriar } = await supabase
+            .from('graficos_exame').insert({ paciente_id: pacienteId, nome: nomeNovo }).select('id').single();
+          if (errCriar) throw errCriar;
+          alvo = { id: criado.id, pontos: new Set() };
+          porNome.set(base, alvo);
+          graficosCriados++;
+        }
+        const chave = `${l.data}|${Number(l.valor)}`;
+        if (alvo.pontos.has(chave)) { duplicados++; continue; }
+        const { error: errPonto } = await supabase
+          .from('graficos_exame_pontos')
+          .insert({ grafico_id: alvo.id, data: l.data, valor: l.valor, observacao: l.observacao || null });
+        if (errPonto) throw errPonto;
+        alvo.pontos.add(chave);
+        adicionados++;
+      }
+      return { adicionados, duplicados, graficosCriados };
+    },
+    onSuccess: (_d, { pacienteId }) => queryClient.invalidateQueries({ queryKey: ['graficos-exame', pacienteId] }),
+  });
+}

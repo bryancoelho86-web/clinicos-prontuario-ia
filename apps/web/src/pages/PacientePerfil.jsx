@@ -11,6 +11,7 @@ import {
   useFotosPaciente, useUploadFoto, useRemoverFoto,
   useExames, useUploadExame, useRemoverDocumento,
   useInvestimentos, useNotasFiscais, useCriarInvestimento, useAtualizarInvestimento, useUploadNotaFiscal,
+  useExtrairResultadosExame, useSalvarResultadosNosGraficos,
   useGraficosExame, useCriarGraficoExame, useExcluirGraficoExame,
   useAdicionarPontoGrafico, useEditarPontoGrafico, useExcluirPontoGrafico,
   useProtocolosAtivos, useCriarPlanoTratamento, useCancelarPlanoTratamento, useRegistrarDesfechoPlano,
@@ -806,6 +807,7 @@ function ExamesCard({ pacienteId }) {
   const { data: exames = [] } = useExames(pacienteId);
   const [modal, setModal] = useState(false);
   const [exameParaExcluir, setExameParaExcluir] = useState(null);
+  const [exameParaLer, setExameParaLer] = useState(null);
   return (
     <div className="bg-card rounded-2xl p-5" style={{ borderTop: '3px solid var(--gold)', boxShadow: '0 8px 20px rgba(0,0,0,.05)' }}>
       <div className="flex items-center justify-between mb-3">
@@ -821,6 +823,14 @@ function ExamesCard({ pacienteId }) {
               <div><p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{e.nome_exame}</p><p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{new Date(e.data_exame + 'T00:00:00').toLocaleDateString('pt-BR')}</p></div>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); setExameParaLer(e); }}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-[background-color] hover:bg-black/5"
+                  style={{ borderColor: 'var(--border-color)', color: 'var(--heading-accent)' }}
+                  title="Ler resultados com IA e enviar para os gráficos"
+                >
+                  <Sparkles size={12} /> Ler com IA
+                </button>
+                <button
                   onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); setExameParaExcluir(e); }}
                   className="p-1 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"
                   aria-label="Excluir exame"
@@ -834,6 +844,9 @@ function ExamesCard({ pacienteId }) {
         </div>
       )}
       {modal && <NovoExameModal pacienteId={pacienteId} onClose={() => setModal(false)} />}
+      {exameParaLer && (
+        <LerExameIAModal pacienteId={pacienteId} exame={exameParaLer} onClose={() => setExameParaLer(null)} />
+      )}
       {exameParaExcluir && (
         <ConfirmarExcluirExameModal
           pacienteId={pacienteId}
@@ -841,6 +854,122 @@ function ExamesCard({ pacienteId }) {
           onClose={() => setExameParaExcluir(null)}
         />
       )}
+    </div>
+  );
+}
+
+function LerExameIAModal({ pacienteId, exame, onClose }) {
+  const extrair = useExtrairResultadosExame();
+  const salvar = useSalvarResultadosNosGraficos();
+  const [linhas, setLinhas] = useState(null);
+  const [avisoNome, setAvisoNome] = useState(null);
+  const iniciou = useRef(false);
+
+  useEffect(() => {
+    if (iniciou.current) return;
+    iniciou.current = true;
+    extrair.mutate({ exameId: exame.id }, {
+      onSuccess: (res) => {
+        setAvisoNome(res.paciente_no_documento || null);
+        setLinhas((res.resultados || []).map((r, i) => ({
+          id: i,
+          incluir: true,
+          nome: r.nome,
+          unidade: r.unidade || '',
+          valor: String(r.valor),
+          comparador: r.comparador || '',
+          referencia: r.referencia || '',
+          data: r.data || exame.data_exame,
+          dataAusente: !r.data,
+        })));
+      },
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const atualizar = (id, campo, valor) => setLinhas(ls => ls.map(l => l.id === id ? { ...l, [campo]: valor } : l));
+  const selecionadas = (linhas || []).filter(l => l.incluir);
+  const invalida = (l) => !l.nome.trim() || l.valor === '' || !Number.isFinite(Number(l.valor.replace(',', '.'))) || !l.data;
+  const podeSalvar = selecionadas.length > 0 && !selecionadas.some(invalida);
+
+  const handleSalvar = () => {
+    const payload = selecionadas.map(l => {
+      const extras = [l.comparador ? `Resultado informado como "${l.comparador} ${l.valor}"` : null, l.referencia ? `Ref.: ${l.referencia}` : null].filter(Boolean);
+      return {
+        nome: l.nome.trim(),
+        unidade: l.unidade.trim() || null,
+        valor: Number(l.valor.replace(',', '.')),
+        data: l.data,
+        observacao: ['Lido por IA do exame "' + exame.nome_exame + '"', ...extras].join(' · '),
+      };
+    });
+    salvar.mutate({ pacienteId, linhas: payload }, {
+      onSuccess: ({ adicionados, duplicados, graficosCriados }) => {
+        const partes = [`${adicionados} resultado(s) adicionado(s)`];
+        if (graficosCriados) partes.push(`${graficosCriados} gráfico(s) novo(s)`);
+        if (duplicados) partes.push(`${duplicados} já existia(m)`);
+        toast({ title: 'Gráficos atualizados', description: partes.join(' · ') });
+        onClose();
+      },
+      onError: (error) => toast({ title: 'Erro ao salvar nos gráficos', description: error?.message, variant: 'destructive' }),
+    });
+  };
+
+  const inputCls = 'rounded-lg border px-2 py-1 text-sm bg-transparent min-w-0';
+  const inputStyle = { borderColor: 'var(--border-color)', color: 'var(--text-primary)' };
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-card rounded-3xl p-6 sm:p-8 w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl" onClick={(e) => e.stopPropagation()} style={{ borderTop: '3px solid var(--gold)' }}>
+        <h3 className="text-lg font-semibold mb-1 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+          <Sparkles size={18} style={{ color: 'var(--heading-accent)' }} /> Ler exame com IA
+        </h3>
+        <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>{exame.nome_exame} — revise os valores antes de enviar para os gráficos.</p>
+
+        {extrair.isPending && (
+          <p className="text-sm py-10 text-center" style={{ color: 'var(--text-secondary)' }}>Lendo o documento... pode levar até 1 minuto.</p>
+        )}
+        {extrair.isError && (
+          <div className="py-6">
+            <p className="text-sm mb-4" style={{ color: '#DC2626' }}>{extrair.error?.message || 'Não foi possível ler o exame.'}</p>
+            <button onClick={onClose} className="py-2 px-5 rounded-2xl text-sm font-medium border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>Fechar</button>
+          </div>
+        )}
+        {linhas && linhas.length === 0 && (
+          <div className="py-6">
+            <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>Nenhum resultado numérico foi encontrado neste documento.</p>
+            <button onClick={onClose} className="py-2 px-5 rounded-2xl text-sm font-medium border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>Fechar</button>
+          </div>
+        )}
+        {linhas && linhas.length > 0 && (
+          <>
+            {avisoNome && (
+              <p className="text-xs mb-3 rounded-xl px-3 py-2" style={{ backgroundColor: 'rgba(201,162,77,.15)', color: 'var(--text-primary)' }}>
+                Nome no documento: <strong>{avisoNome}</strong> — confira se é mesmo deste paciente.
+              </p>
+            )}
+            <div className="overflow-y-auto overflow-x-hidden space-y-2 pr-1 flex-1">
+              {linhas.map(l => (
+                <div key={l.id} className="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1.4fr_0.8fr_0.7fr_auto] gap-2 items-center p-2 rounded-xl border" style={{ borderColor: 'var(--border-color)', opacity: l.incluir ? 1 : 0.5 }}>
+                  <input type="checkbox" checked={l.incluir} onChange={(e) => atualizar(l.id, 'incluir', e.target.checked)} aria-label="Incluir" />
+                  <input className={inputCls} style={inputStyle} value={l.nome} onChange={(e) => atualizar(l.id, 'nome', e.target.value)} aria-label="Nome do exame" />
+                  <input className={inputCls} style={inputStyle} value={l.valor} onChange={(e) => atualizar(l.id, 'valor', e.target.value)} aria-label="Valor" inputMode="decimal" />
+                  <input className={inputCls} style={inputStyle} value={l.unidade} onChange={(e) => atualizar(l.id, 'unidade', e.target.value)} aria-label="Unidade" placeholder="un." />
+                  <div className="col-span-2 sm:col-span-1 flex items-center gap-2">
+                    <input type="date" className={inputCls} style={inputStyle} value={l.data} onChange={(e) => atualizar(l.id, 'data', e.target.value)} aria-label="Data" />
+                    {l.dataAusente && <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>sem data no laudo</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-3 mt-5">
+              <button onClick={onClose} className="flex-1 py-3 rounded-2xl text-sm font-medium border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>Cancelar</button>
+              <button onClick={handleSalvar} disabled={!podeSalvar || salvar.isPending} className="flex-1 py-3 rounded-2xl text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: 'var(--green-primary)' }}>
+                {salvar.isPending ? 'Salvando...' : `Enviar ${selecionadas.length} para os gráficos`}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
