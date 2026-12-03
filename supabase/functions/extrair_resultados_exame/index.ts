@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY")!;
+const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const BUCKET = "documentos-paciente";
@@ -88,7 +89,7 @@ function dataValida(v: unknown): string | null {
   return v;
 }
 
-async function chamarGemini(mimeType: string, base64: string) {
+async function chamarGeminiUmaVez(mimeType: string, base64: string) {
   const resp = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
     {
@@ -109,7 +110,7 @@ async function chamarGemini(mimeType: string, base64: string) {
           temperature: 0,
         },
       }),
-      signal: AbortSignal.timeout(100000),
+      signal: AbortSignal.timeout(40000),
     },
   );
 
@@ -127,6 +128,79 @@ async function chamarGemini(mimeType: string, base64: string) {
     return JSON.parse(texto);
   } catch {
     throw new Error("Não foi possível interpretar a resposta da IA. Tente novamente.");
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function chamarGemini(mimeType: string, base64: string) {
+  try {
+    return await chamarGeminiUmaVez(mimeType, base64);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (!/503|429/.test(msg)) throw e;
+    await sleep(2500); // uma nova tentativa antes de recorrer ao reserva
+    return await chamarGeminiUmaVez(mimeType, base64);
+  }
+}
+
+// Reserva: Claude (só roda se o secret ANTHROPIC_API_KEY existir).
+async function chamarClaude(mimeType: string, base64: string) {
+  const bloco = mimeType === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: mimeType, data: base64 } }
+    : { type: "image", source: { type: "base64", media_type: mimeType, data: base64 } };
+  const resp = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-5-5",
+      max_tokens: 8000,
+      system: SYSTEM_INSTRUCTION,
+      tools: [{
+        name: "registrar_resultados",
+        description: "Registra os resultados numéricos extraídos do exame.",
+        input_schema: {
+          type: "object",
+          properties: {
+            paciente_no_documento: { type: ["string", "null"] },
+            resultados: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  nome: { type: "string" },
+                  unidade: { type: ["string", "null"] },
+                  valor: { type: "number" },
+                  comparador: { type: ["string", "null"] },
+                  data: { type: ["string", "null"] },
+                  referencia: { type: ["string", "null"] },
+                },
+                required: ["nome", "valor"],
+              },
+            },
+          },
+          required: ["resultados"],
+        },
+      }],
+      tool_choice: { type: "tool", name: "registrar_resultados" },
+      messages: [{ role: "user", content: [bloco, { type: "text", text: "Extraia os resultados numéricos deste exame conforme as regras." }] }],
+    }),
+    signal: AbortSignal.timeout(55000),
+  });
+  if (!resp.ok) throw new Error(`Erro na chamada ao Claude: ${resp.status} ${(await resp.text()).slice(0, 300)}`);
+  const data = await resp.json();
+  const uso = Array.isArray(data?.content) ? data.content.find((c: { type: string }) => c.type === "tool_use") : null;
+  if (!uso?.input) throw new Error("O Claude não retornou resultado para este documento.");
+  return uso.input;
+}
+
+async function lerComIA(mimeType: string, base64: string) {
+  try {
+    return await chamarGemini(mimeType, base64);
+  } catch (erroGemini) {
+    if (!ANTHROPIC_API_KEY) throw erroGemini;
+    console.error("Gemini falhou, usando Claude:", erroGemini instanceof Error ? erroGemini.message : erroGemini);
+    return await chamarClaude(mimeType, base64);
   }
 }
 
@@ -182,7 +256,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    const bruto = await chamarGemini(mime, toBase64(bytes));
+    const bruto = await lerComIA(mime, toBase64(bytes));
 
     const resultados: Array<Record<string, unknown>> = [];
     for (const r of Array.isArray(bruto?.resultados) ? bruto.resultados : []) {
