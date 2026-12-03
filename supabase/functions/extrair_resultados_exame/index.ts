@@ -2,6 +2,10 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY")!;
 const GEMINI_API_KEY_2 = Deno.env.get("GEMINI_API_KEY_2") ?? "";
+// Exames usam a chave 2 como principal (cota separada do resumo do paciente,
+// que usa a GEMINI_API_KEY); a chave 1 vira reserva aqui. Sem a chave 2, tudo usa a 1.
+const CHAVE_EXAMES = GEMINI_API_KEY_2 || GEMINI_API_KEY;
+const CHAVE_RESERVA = GEMINI_API_KEY_2 ? GEMINI_API_KEY : "";
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -92,7 +96,7 @@ function dataValida(v: unknown): string | null {
 
 const MODELO_PRINCIPAL = "gemini-3.6-flash";
 
-async function chamarGeminiUmaVez(mimeType: string, base64: string, modelo = MODELO_PRINCIPAL, timeoutMs = 60000, chave = GEMINI_API_KEY) {
+async function chamarGeminiUmaVez(mimeType: string, base64: string, modelo = MODELO_PRINCIPAL, timeoutMs = 60000, chave = CHAVE_EXAMES) {
   const resp = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`,
     {
@@ -138,7 +142,7 @@ async function chamarGeminiUmaVez(mimeType: string, base64: string, modelo = MOD
 async function modelosReserva(principal: string): Promise<string[]> {
   try {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
-      headers: { "x-goog-api-key": GEMINI_API_KEY },
+      headers: { "x-goog-api-key": CHAVE_EXAMES },
       signal: AbortSignal.timeout(8000),
     });
     if (!r.ok) return [];
@@ -162,13 +166,13 @@ async function chamarGemini(mimeType: string, base64: string) {
     return await chamarGeminiUmaVez(mimeType, base64, MODELO_PRINCIPAL, 55000);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
-    // só recorre a outro modelo em sobrecarga/limite/timeout; e não se o Claude é o reserva
-    if (ANTHROPIC_API_KEY || !/503|429|timed out|timeout/i.test(msg)) throw e;
+    // só recorre a reserva em sobrecarga/limite/timeout/chave recusada; e não se o Claude é o reserva
+    if (ANTHROPIC_API_KEY || !/503|429|timed out|timeout|API key|ao Gemini: (400|401|403)/i.test(msg)) throw e;
     let ultimo: unknown = e;
-    if (GEMINI_API_KEY_2) {
+    if (CHAVE_RESERVA) {
       try {
-        console.error(`Gemini principal falhou (${msg}); tentando a segunda chave`);
-        return await chamarGeminiUmaVez(mimeType, base64, MODELO_PRINCIPAL, 35000, GEMINI_API_KEY_2);
+        console.error(`Gemini principal falhou (${msg}); tentando a chave reserva`);
+        return await chamarGeminiUmaVez(mimeType, base64, MODELO_PRINCIPAL, 35000, CHAVE_RESERVA);
       } catch (e3) {
         ultimo = e3;
       }
