@@ -110,7 +110,7 @@ async function chamarGeminiUmaVez(mimeType: string, base64: string) {
           temperature: 0,
         },
       }),
-      signal: AbortSignal.timeout(40000),
+      signal: AbortSignal.timeout(ANTHROPIC_API_KEY ? 70000 : 110000),
     },
   );
 
@@ -139,7 +139,7 @@ async function chamarGemini(mimeType: string, base64: string) {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (!/503|429/.test(msg)) throw e;
-    await sleep(2500); // uma nova tentativa antes de recorrer ao reserva
+    await sleep(2000); // uma nova tentativa antes de recorrer ao reserva
     return await chamarGeminiUmaVez(mimeType, base64);
   }
 }
