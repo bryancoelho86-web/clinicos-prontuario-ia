@@ -89,9 +89,11 @@ function dataValida(v: unknown): string | null {
   return v;
 }
 
-async function chamarGeminiUmaVez(mimeType: string, base64: string) {
+const MODELO_PRINCIPAL = "gemini-3.6-flash";
+
+async function chamarGeminiUmaVez(mimeType: string, base64: string, modelo = MODELO_PRINCIPAL, timeoutMs = 60000) {
   const resp = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+    `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`,
     {
       method: "POST",
       headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" },
@@ -110,7 +112,7 @@ async function chamarGeminiUmaVez(mimeType: string, base64: string) {
           temperature: 0,
         },
       }),
-      signal: AbortSignal.timeout(ANTHROPIC_API_KEY ? 70000 : 110000),
+      signal: AbortSignal.timeout(timeoutMs),
     },
   );
 
@@ -131,16 +133,46 @@ async function chamarGeminiUmaVez(mimeType: string, base64: string) {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Outros modelos "flash" disponíveis para a mesma chave (gratuito, sem segredo novo).
+async function modelosReserva(principal: string): Promise<string[]> {
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
+      headers: { "x-goog-api-key": GEMINI_API_KEY },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) return [];
+    const d = await r.json();
+    return (d.models ?? [])
+      // deno-lint-ignore no-explicit-any
+      .filter((m: any) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
+      // deno-lint-ignore no-explicit-any
+      .map((m: any) => String(m.name).replace(/^models\//, ""))
+      .filter((n: string) => /flash/.test(n) && !/image|tts|live|audio|embed|robotics|computer|native/.test(n) && n !== principal)
+      .sort()
+      .reverse()
+      .slice(0, 2);
+  } catch {
+    return [];
+  }
+}
 
 async function chamarGemini(mimeType: string, base64: string) {
   try {
-    return await chamarGeminiUmaVez(mimeType, base64);
+    return await chamarGeminiUmaVez(mimeType, base64, MODELO_PRINCIPAL, 60000);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
-    if (!/503|429/.test(msg)) throw e;
-    await sleep(2000); // uma nova tentativa antes de recorrer ao reserva
-    return await chamarGeminiUmaVez(mimeType, base64);
+    // só recorre a outro modelo em sobrecarga/limite/timeout; e não se o Claude é o reserva
+    if (ANTHROPIC_API_KEY || !/503|429|timed out|timeout/i.test(msg)) throw e;
+    let ultimo: unknown = e;
+    for (const modelo of await modelosReserva(MODELO_PRINCIPAL)) {
+      try {
+        console.error(`Gemini principal falhou (${msg}); tentando ${modelo}`);
+        return await chamarGeminiUmaVez(mimeType, base64, modelo, 30000);
+      } catch (e2) {
+        ultimo = e2;
+      }
+    }
+    throw ultimo;
   }
 }
 
