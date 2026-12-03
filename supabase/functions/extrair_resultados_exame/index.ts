@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY")!;
+const GEMINI_API_KEY_2 = Deno.env.get("GEMINI_API_KEY_2") ?? "";
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -91,12 +92,12 @@ function dataValida(v: unknown): string | null {
 
 const MODELO_PRINCIPAL = "gemini-3.6-flash";
 
-async function chamarGeminiUmaVez(mimeType: string, base64: string, modelo = MODELO_PRINCIPAL, timeoutMs = 60000) {
+async function chamarGeminiUmaVez(mimeType: string, base64: string, modelo = MODELO_PRINCIPAL, timeoutMs = 60000, chave = GEMINI_API_KEY) {
   const resp = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`,
     {
       method: "POST",
-      headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" },
+      headers: { "x-goog-api-key": chave, "Content-Type": "application/json" },
       body: JSON.stringify({
         system_instruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
         contents: [{
@@ -158,16 +159,24 @@ async function modelosReserva(principal: string): Promise<string[]> {
 
 async function chamarGemini(mimeType: string, base64: string) {
   try {
-    return await chamarGeminiUmaVez(mimeType, base64, MODELO_PRINCIPAL, 60000);
+    return await chamarGeminiUmaVez(mimeType, base64, MODELO_PRINCIPAL, 55000);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     // só recorre a outro modelo em sobrecarga/limite/timeout; e não se o Claude é o reserva
     if (ANTHROPIC_API_KEY || !/503|429|timed out|timeout/i.test(msg)) throw e;
     let ultimo: unknown = e;
+    if (GEMINI_API_KEY_2) {
+      try {
+        console.error(`Gemini principal falhou (${msg}); tentando a segunda chave`);
+        return await chamarGeminiUmaVez(mimeType, base64, MODELO_PRINCIPAL, 35000, GEMINI_API_KEY_2);
+      } catch (e3) {
+        ultimo = e3;
+      }
+    }
     for (const modelo of await modelosReserva(MODELO_PRINCIPAL)) {
       try {
         console.error(`Gemini principal falhou (${msg}); tentando ${modelo}`);
-        return await chamarGeminiUmaVez(mimeType, base64, modelo, 30000);
+        return await chamarGeminiUmaVez(mimeType, base64, modelo, 22000);
       } catch (e2) {
         ultimo = e2;
       }
