@@ -70,6 +70,21 @@ export function useUpdatePacienteResumo() {
 
 // cpf já tem grant de UPDATE por coluna desde a 0002 — nenhuma migration
 // nova precisou ser criada pra essa edição.
+export function useUpdatePacienteNome() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, nome }) => {
+      const { error } = await supabase.from('pacientes').update({ nome }).eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: (_data, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['paciente', id] });
+      queryClient.invalidateQueries({ queryKey: ['pacientes'] });
+      queryClient.invalidateQueries({ queryKey: ['agendamentos'] });
+    },
+  });
+}
+
 export function useUpdatePacienteCpf() {
   const queryClient = useQueryClient();
   return useMutation({

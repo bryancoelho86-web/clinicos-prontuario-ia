@@ -5,7 +5,7 @@ import {
   Camera, Check, CheckCircle2, Pencil, Save, X, Trash2, Upload, Download, LineChart as LineChartIcon,
 } from 'lucide-react';
 import {
-  usePaciente, useUpdatePacienteResumo, useUpdatePacienteCpf,
+  usePaciente, useUpdatePacienteResumo, useUpdatePacienteCpf, useUpdatePacienteNome,
   useTimelineEventos, useAdicionarObservacaoTimeline, useEditarDescricaoTimeline,
   useRegistrarSessaoRetroativa, useVincularFotoASessao, useRenomearFoto,
   useFotosPaciente, useUploadFoto, useRemoverFoto,
@@ -44,6 +44,7 @@ export default function PacientePerfil() {
   const location = useLocation();
   const [activeTab, setActiveTab] = useState('timeline');
   const [modalExcluir, setModalExcluir] = useState(false);
+  const [editandoNome, setEditandoNome] = useState(false);
   const [novoPlanoAberto, setNovoPlanoAberto] = useState(false);
   const [planoParaDesfecho, setPlanoParaDesfecho] = useState(null);
 
@@ -112,6 +113,14 @@ export default function PacientePerfil() {
           >
             {paciente.nome}
           </h1>
+          <button
+            onClick={() => setEditandoNome(true)}
+            className="ml-2 p-1.5 rounded-lg align-middle transition-[background-color] duration-200 hover:bg-black/5"
+            aria-label="Editar nome do paciente"
+            title="Editar nome"
+          >
+            <Pencil size={14} style={{ color: 'var(--text-secondary)' }} />
+          </button>
           <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>{subtitle}</p>
         </div>
         <div className="ml-auto flex gap-2 items-center flex-wrap shrink-0">
@@ -169,6 +178,7 @@ export default function PacientePerfil() {
           <Trash2 size={12} /> Excluir paciente
         </button>
       </div>
+      {editandoNome && <EditarNomeModal paciente={paciente} onClose={() => setEditandoNome(false)} />}
       {modalExcluir && <ExcluirPacienteModal paciente={paciente} onClose={() => setModalExcluir(false)} />}
       {novoPlanoAberto && <NovoPlanoModal pacienteId={paciente.id} onClose={() => setNovoPlanoAberto(false)} />}
       {planoParaDesfecho && (
@@ -187,6 +197,62 @@ export default function PacientePerfil() {
 // o nome completo) — aqui o Dr. informa, corrige ou remove o CPF depois que o
 // paciente comparece à clínica.
 const normalizarNome = (s) => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+function EditarNomeModal({ paciente, onClose }) {
+  const updateNome = useUpdatePacienteNome();
+  const [nome, setNome] = useState(paciente.nome || '');
+
+  const nomeLimpo = nome.trim().replace(/\s+/g, ' ');
+  const mudou = nomeLimpo !== (paciente.nome || '').trim().replace(/\s+/g, ' ');
+  const valido = nomeLimpo.length >= 3;
+
+  const handleConfirmar = () => {
+    updateNome.mutate({ id: paciente.id, nome: nomeLimpo }, {
+      onSuccess: () => { toast({ title: 'Nome atualizado' }); onClose(); },
+      onError: (error) => {
+        if (error?.code === '23505') {
+          toast({ title: 'Já existe outro paciente cadastrado com esse nome', variant: 'destructive' });
+          return;
+        }
+        toast({ title: 'Erro ao atualizar nome', description: error?.message, variant: 'destructive' });
+      },
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-card rounded-3xl p-8 w-full max-w-[420px] shadow-2xl" onClick={(e) => e.stopPropagation()} style={{ borderTop: '3px solid var(--gold)' }}>
+        <h3 className="text-lg font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>Editar nome do paciente</h3>
+        <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
+          O nome completo identifica o paciente no sistema. Confira com atenção antes de salvar.
+        </p>
+        <label className="text-xs font-medium block mb-1.5" style={{ color: 'var(--text-secondary)' }}>Nome completo</label>
+        <input
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && valido && mudou && !updateNome.isPending) handleConfirmar(); }}
+          autoFocus
+          className="w-full px-4 py-3 rounded-xl border text-sm outline-none mb-1"
+          style={{ borderColor: 'var(--border-color)', backgroundColor: 'rgb(var(--card))', color: 'var(--text-primary)' }}
+        />
+        {!valido && <p className="text-xs" style={{ color: '#DC2626' }}>Informe o nome completo.</p>}
+        <div className="flex gap-3 mt-6">
+          <button onClick={onClose} className="flex-1 py-3 rounded-2xl text-sm font-medium border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>
+            Cancelar
+          </button>
+          <button
+            onClick={handleConfirmar}
+            disabled={!valido || !mudou || updateNome.isPending}
+            className="flex-1 py-3 rounded-2xl text-sm font-semibold text-white disabled:opacity-50"
+            style={{ backgroundColor: 'var(--green-primary)' }}
+          >
+            {updateNome.isPending ? 'Salvando...' : 'Salvar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function EditarCpfModal({ paciente, onClose }) {
   const updateCpf = useUpdatePacienteCpf();
